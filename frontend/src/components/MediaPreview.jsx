@@ -1,20 +1,29 @@
 import { Download, FileText, Music } from 'lucide-react';
 import { formatFileSize } from '../lib/time';
 
+const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+
+function resolveMediaUrl(url) {
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url)) return url;
+  return `${API_BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
+}
+
 export default function MediaPreview({ message }) {
   if (!message?.mediaUrl) return null;
+  const href = resolveMediaUrl(message.mediaUrl);
 
   if (message.type === 'IMAGE') {
     return (
-      <a href={message.mediaUrl} target="_blank" rel="noreferrer" className="media-image-link">
-        <img src={message.mediaUrl} alt={message.mediaName || 'Shared image'} className="media-image" />
+      <a href={href} target="_blank" rel="noreferrer" className="media-image-link">
+        <img src={href} alt={message.mediaName || 'Shared image'} className="media-image" />
       </a>
     );
   }
 
   if (message.type === 'VIDEO') {
     return (
-      <video src={message.mediaUrl} controls className="media-video" preload="metadata">
+      <video src={href} controls className="media-video" preload="metadata">
         Your browser does not support video playback.
       </video>
     );
@@ -28,13 +37,13 @@ export default function MediaPreview({ message }) {
           <span>{message.mediaName || 'Audio clip'}</span>
           {message.mediaSize ? <small>({formatFileSize(message.mediaSize)})</small> : null}
         </div>
-        <audio src={message.mediaUrl} controls preload="metadata" />
+        <audio src={href} controls preload="metadata" />
       </div>
     );
   }
 
   return (
-    <a href={message.mediaUrl} target="_blank" rel="noreferrer" download={message.mediaName} className="media-file-card">
+    <a href={href} target="_blank" rel="noreferrer" download={message.mediaName} className="media-file-card">
       <FileText size={20} />
       <div className="media-file-info">
         <strong>{message.mediaName || 'Shared file'}</strong>
