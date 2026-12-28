@@ -1,0 +1,90 @@
+# ================================
+# Environment & Secrets (NEVER commit)
+# ================================
+.env
+.env.*
+!.env.example
+*.env.local
+application-local.properties
+application-prod.properties
+application-secret.properties
+
+# ================================
+# User-Uploaded Media Files
+# ================================
+uploads/
+backend/uploads/
+
+# ================================
+# Node / React / Vite (Frontend)
+# ================================
+node_modules/
+frontend/node_modules/
+dist/
+dist-ssr/
+frontend/dist/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ================================
+# Java / Maven / Spring Boot (Backend)
+# ================================
+target/
+backend/target/
+*.class
+*.jar
+*.war
+*.nar
+*.ear
+*.zip
+*.tar.gz
+*.rar
+!**/mvn/wrapper/maven-wrapper.jar
+hs_err_pid*
+replay_pid*
+
+# ================================
+# Logs & Temp Files
+# ================================
+logs/
+*.log
+*.tmp
+*.temp
+*.bak
+*.swp
+*~
+coverage/
+
+# ================================
+# IDEs & Editors
+# ================================
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.settings/
+.classpath
+.project
+.factorypath
+.springBeans
+.sts4-cache/
+.nb-gradle/
+nbproject/
+
+# ================================
+# OS Generated Files
+# ================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+Desktop.ini

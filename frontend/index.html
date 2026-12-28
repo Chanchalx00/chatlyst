@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <!-- Primary SEO Meta Tags -->
+    <title>Chatlyst — Real-Time Group Chat &amp; Role-Based Workspace</title>
+    <meta
+      name="title"
+      content="Chatlyst — Real-Time Group Chat &amp; Role-Based Workspace"
+    />
+    <meta
+      name="description"
+      content="Chatlyst is a modern role-based team workspace featuring real-time WebSocket group chat, instant media file sharing, live online duration tracking, and last active presence."
+    />
+    <meta
+      name="keywords"
+      content="Chatlyst, real-time group chat, WebSocket chat, team workspace, role-based dashboard, media sharing, online presence tracker, last active status, Spring Boot, React, Chanchal Chourasiya"
+    />
+    <meta name="author" content="Chanchal Chourasiya" />
+    <meta name="creator" content="Chanchal Chourasiya" />
+    <meta name="publisher" content="Chanchal Chourasiya" />
+    <meta name="application-name" content="Chatlyst" />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#060607" />
+    <meta name="color-scheme" content="dark light" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('chatlyst_theme');
+          if (t !== 'light' && t !== 'dark') t = 'dark';
+          document.documentElement.setAttribute('data-theme', t);
+          document.documentElement.classList.toggle('dark', t === 'dark');
+          document.documentElement.classList.toggle('light', t === 'light');
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="canonical" href="http://localhost:5173/" />
+
+    <!-- Icons & PWA Manifest -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/logo.svg" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- Open Graph / Facebook / LinkedIn / WhatsApp -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:site_name" content="Chatlyst" />
+    <meta property="og:url" content="http://localhost:5173/" />
+    <meta
+      property="og:title"
+      content="Chatlyst — Real-Time Group Chat &amp; Role-Based Workspace"
+    />
+    <meta
+      property="og:description"
+      content="Create groups, chat in real time, share images/videos/documents, and monitor live online time and last active presence with role-based access control."
+    />
+    <meta property="og:image" content="/og-image.svg" />
+    <meta property="og:image:type" content="image/svg+xml" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Chatlyst — Real-Time Group Chat Workspace" />
+
+    <!-- Twitter / X Cards -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:creator" content="Chanchal Chourasiya" />
+    <meta
+      name="twitter:title"
+      content="Chatlyst — Real-Time Group Chat &amp; Role-Based Workspace"
+    />
+    <meta
+      name="twitter:description"
+      content="Modern role-based dashboard with real-time group chat, media sharing, and live presence tracking."
+    />
+    <meta name="twitter:image" content="/og-image.svg" />
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Chatlyst",
+        "applicationCategory": "CommunicationApplication",
+        "operatingSystem": "Web",
+        "description": "Role-based dashboard with real-time WebSocket group chat, media file sharing, online duration tracking, and last active status.",
+        "author": {
+          "@type": "Person",
+          "name": "Chanchal Chourasiya"
+        },
+        "creator": {
+          "@type": "Person",
+          "name": "Chanchal Chourasiya"
+        }
+      }
+    </script>
+
+    <!-- Typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

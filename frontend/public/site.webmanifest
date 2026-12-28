@@ -1,0 +1,23 @@
+{
+  "name": "Chatlyst — Real-Time Group Chat & Role-Based Workspace",
+  "short_name": "Chatlyst",
+  "description": "Real-time group chat, instant media sharing, role-based access control, and live online presence tracking by Chanchal Chourasiya.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#060607",
+  "theme_color": "#d4af37",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo.svg",
+      "sizes": "128x128",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

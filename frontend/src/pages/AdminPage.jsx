@@ -1,0 +1,202 @@
+import { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
+import { Shield, Trash2 } from 'lucide-react';
+import api, { getErrorMessage } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import PresenceBadge from '../components/PresenceBadge';
+import useDocumentTitle from '../hooks/useDocumentTitle';
+
+export default function AdminPage() {
+  useDocumentTitle('Admin Panel', 'Manage Chatlyst user roles, online activity, and groups.');
+  const { user: currentUser, presenceMap, mergePresence, nowMs } = useAuth();
+  const [users, setUsers] = useState([]);
+  const [groups, setGroups] = useState([]);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  const loadAdminData = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [usersRes, groupsRes] = await Promise.all([
+        api.get('/api/admin/users'),
+        api.get('/api/admin/groups'),
+      ]);
+      setUsers(usersRes.data);
+      setGroups(groupsRes.data);
+      usersRes.data.forEach((u) => mergePresence(u));
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to load admin data.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAdminData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const changeRole = async (targetUser, nextRole) => {
+    setError('');
+    try {
+      const { data } = await api.patch(`/api/admin/users/${targetUser.id}/role`, { role: nextRole });
+      setUsers((prev) => prev.map((u) => (u.id === data.id ? data : u)));
+      mergePresence(data);
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to update role.'));
+    }
+  };
+
+  const deleteUser = async (targetUser) => {
+    if (!window.confirm(`Delete user "${targetUser.name}" (${targetUser.email})?`)) return;
+    setError('');
+    try {
+      await api.delete(`/api/admin/users/${targetUser.id}`);
+      setUsers((prev) => prev.filter((u) => u.id !== targetUser.id));
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to delete user.'));
+    }
+  };
+
+  const deleteGroup = async (group) => {
+    if (!window.confirm(`Delete group "${group.name}"?`)) return;
+    setError('');
+    try {
+      await api.delete(`/api/admin/groups/${group.id}`);
+      setGroups((prev) => prev.filter((g) => g.id !== group.id));
+    } catch (err) {
+      setError(getErrorMessage(err, 'Failed to delete group.'));
+    }
+  };
+
+  return (
+    <div className="page">
+      <header className="page-header">
+        <div>
+          <h1 className="with-icon">
+            <Shield size={26} className="accent-purple" />
+            <span className="gradient-text">Admin Panel</span>
+          </h1>
+          <p className="muted">Manage user roles, monitor online activity, and moderate groups</p>
+        </div>
+      </header>
+
+      {error && <div className="alert-error">{error}</div>}
+
+      <motion.section
+        className="page-card glass-panel shimmer-border"
+        initial={{ opacity: 0, y: 18 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4 }}
+      >
+        <h2>Users ({users.length})</h2>
+        {loading ? (
+          <p className="muted">Loading users...</p>
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Presence &amp; Online Time</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((u) => {
+                  const live = { ...u, ...(presenceMap[u.id] || {}) };
+                  const isSelf = live.id === currentUser?.id;
+                  return (
+                    <tr key={live.id}>
+                      <td><strong>{live.name}</strong></td>
+                      <td className="muted">{live.email}</td>
+                      <td>
+                        <select
+                          value={live.role}
+                          disabled={isSelf}
+                          onChange={(e) => changeRole(live, e.target.value)}
+                        >
+                          <option value="USER">USER</option>
+                          <option value="ADMIN">ADMIN</option>
+                        </select>
+                      </td>
+                      <td>
+                        <PresenceBadge user={live} nowMs={nowMs} showTotal />
+                      </td>
+                      <td>
+                        {!isSelf ? (
+                          <motion.button
+                            type="button"
+                            className="btn btn-danger"
+                            onClick={() => deleteUser(live)}
+                            whileHover={{ scale: 1.04 }}
+                            whileTap={{ scale: 0.95 }}
+                          >
+                            <Trash2 size={14} />
+                            <span>Delete</span>
+                          </motion.button>
+                        ) : (
+                          <span className="muted small">You</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </motion.section>
+
+      <motion.section
+        className="page-card glass-panel"
+        initial={{ opacity: 0, y: 18 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, delay: 0.08 }}
+      >
+        <h2>All Groups ({groups.length})</h2>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Group</th>
+                <th>Owner</th>
+                <th>Members</th>
+                <th>Messages</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((g) => (
+                <tr key={g.id}>
+                  <td>
+                    <strong>{g.name}</strong>
+                    <div className="muted small">{g.description}</div>
+                  </td>
+                  <td>{g.createdBy?.name}</td>
+                  <td>{g.memberCount}</td>
+                  <td>{g.messageCount}</td>
+                  <td>
+                    <motion.button
+                      type="button"
+                      className="btn btn-danger"
+                      onClick={() => deleteGroup(g)}
+                      whileHover={{ scale: 1.04 }}
+                      whileTap={{ scale: 0.95 }}
+                    >
+                      <Trash2 size={14} />
+                      <span>Delete</span>
+                    </motion.button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </motion.section>
+    </div>
+  );
+}
