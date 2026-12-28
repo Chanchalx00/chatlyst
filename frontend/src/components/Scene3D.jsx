@@ -67,6 +67,19 @@ export default function Scene3D({ variant = 'ambient', className = '' }) {
     const container = hostRef.current;
     if (!container) return;
 
+    const isMobile =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(max-width: 768px), (pointer: coarse)').matches;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // Skip heavy WebGL on mobile / reduced-motion to prevent lag & battery drain
+    if (isMobile || prefersReducedMotion) {
+      container.innerHTML = '';
+      return;
+    }
+
     let renderer;
     try {
       renderer = new THREE.WebGLRenderer({

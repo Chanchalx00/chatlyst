@@ -101,7 +101,7 @@ export default function AdminPage() {
                   <th>Name</th>
                   <th>Email</th>
                   <th>Role</th>
-                  <th>Presence &amp; Online Time</th>
+                  <th>Status</th>
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -124,7 +124,7 @@ export default function AdminPage() {
                         </select>
                       </td>
                       <td>
-                        <PresenceBadge user={live} nowMs={nowMs} showTotal />
+                        <PresenceBadge user={live} nowMs={nowMs} />
                       </td>
                       <td>
                         {!isSelf ? (

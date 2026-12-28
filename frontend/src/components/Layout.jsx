@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { LayoutDashboard, LogOut, MessageSquare, Shield, Wifi, WifiOff } from 'lucide-react';
+import { LayoutDashboard, LogOut, Menu, MessageSquare, Shield, Wifi, WifiOff, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getInitials } from '../lib/time';
 import Scene3D from './Scene3D';
@@ -12,8 +13,10 @@ export default function Layout() {
   const { user, logout, socketConnected } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const handleLogout = async () => {
+    setMenuOpen(false);
     await logout();
     navigate('/login');
   };
@@ -26,8 +29,10 @@ export default function Layout() {
       : []),
   ];
 
+  const isChatRoute = location.pathname.startsWith('/chat');
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${isChatRoute ? 'chat-mode' : ''}`}>
       <div className="aurora-bg" aria-hidden="true">
         <span className="aurora-blob a1" />
         <span className="aurora-blob a2" />
@@ -35,10 +40,43 @@ export default function Layout() {
       </div>
       <Scene3D variant="ambient" />
 
-      <aside className="sidebar glass-panel">
+      {/* Mobile Top Header */}
+      <header className="mobile-topbar glass-panel">
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => setMenuOpen((v) => !v)}
+          aria-label="Toggle navigation menu"
+        >
+          {menuOpen ? <X size={18} /> : <Menu size={18} />}
+        </button>
+        <Logo size={30} showWordmark />
+        <ThemeToggle />
+      </header>
+
+      {/* Mobile Drawer Backdrop */}
+      {menuOpen && (
+        <div
+          className="mobile-drawer-backdrop"
+          onClick={() => setMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <aside className={`sidebar glass-panel ${menuOpen ? 'open' : ''}`}>
         <div className="brand">
           <Logo size={40} showWordmark subtitle="Team Workspace" />
-          <ThemeToggle />
+          <div className="sidebar-brand-actions">
+            <ThemeToggle />
+            <button
+              type="button"
+              className="icon-btn mobile-close-btn"
+              onClick={() => setMenuOpen(false)}
+              aria-label="Close navigation menu"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
 
         <nav className="nav-list">
@@ -48,6 +86,7 @@ export default function Layout() {
               <NavLink
                 key={to}
                 to={to}
+                onClick={() => setMenuOpen(false)}
                 className={`nav-item ${active ? 'active' : ''}`}
               >
                 {active && (
@@ -107,14 +146,14 @@ export default function Layout() {
         <AnimatePresence mode="wait">
           <motion.div
             key={location.pathname}
-            className="route-stage"
-            initial={{ opacity: 0, y: 14, scale: 0.99 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.99 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            className={`route-stage ${isChatRoute ? 'chat-stage' : ''}`}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
           >
             <Outlet />
-            {!location.pathname.startsWith('/chat') && <Footer />}
+            {!isChatRoute && <Footer />}
           </motion.div>
         </AnimatePresence>
       </main>

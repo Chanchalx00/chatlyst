@@ -39,6 +39,7 @@ const itemVariants = {
 export default function DashboardPage() {
   useDocumentTitle('Dashboard', 'Chatlyst overview — live online team members, groups, messages, and shared media.');
   const { user, presenceMap, mergePresence, nowMs } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
   const [groups, setGroups] = useState([]);
@@ -47,14 +48,12 @@ export default function DashboardPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [statsRes, usersRes, groupsRes] = await Promise.all([
-        api.get('/api/dashboard/stats'),
-        api.get('/api/users'),
-        api.get('/api/groups'),
-      ]);
-      setStats(statsRes.data);
+      const requests = [api.get('/api/users'), api.get('/api/groups')];
+      if (isAdmin) requests.push(api.get('/api/dashboard/stats'));
+      const [usersRes, groupsRes, statsRes] = await Promise.all(requests);
       setUsers(usersRes.data);
       setGroups(groupsRes.data);
+      if (statsRes) setStats(statsRes.data);
       usersRes.data.forEach((u) => mergePresence(u));
     } finally {
       setLoading(false);
@@ -122,7 +121,9 @@ export default function DashboardPage() {
             Access level:{' '}
             <span className={`role-chip ${user?.role?.toLowerCase()}`}>{user?.role}</span>
             {' · '}
-            {stats ? `${stats.totalMessages} messages exchanged across ${stats.totalGroups} groups.` : 'Syncing workspace metrics...'}
+            {isAdmin && stats
+              ? `${stats.totalMessages} messages exchanged across ${stats.totalGroups} groups.`
+              : `You have ${groups.length} active group${groups.length === 1 ? '' : 's'}.`}
           </p>
           <div className="header-actions">
             <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }}>
@@ -150,29 +151,31 @@ export default function DashboardPage() {
         </div>
       </motion.section>
 
-      <motion.section
-        className="stats-grid"
-        variants={containerVariants}
-        initial="hidden"
-        animate="visible"
-      >
-        {statItems.map(({ label, value, icon: Icon, tone, live }) => (
-          <motion.div key={label} variants={itemVariants}>
-            <Tilt3D maxTilt={10} scale={1.03} className="stat-card glass-panel">
-              <div className={`stat-icon ${tone}`}>
-                <Icon size={22} />
-              </div>
-              <div>
-                <span className="stat-label">
-                  {label}
-                  {live && <span className="presence-dot online pulse-ring" />}
-                </span>
-                <strong className="stat-value">{value}</strong>
-              </div>
-            </Tilt3D>
-          </motion.div>
-        ))}
-      </motion.section>
+      {isAdmin && (
+        <motion.section
+          className="stats-grid"
+          variants={containerVariants}
+          initial="hidden"
+          animate="visible"
+        >
+          {statItems.map(({ label, value, icon: Icon, tone, live }) => (
+            <motion.div key={label} variants={itemVariants}>
+              <Tilt3D maxTilt={10} scale={1.03} className="stat-card glass-panel">
+                <div className={`stat-icon ${tone}`}>
+                  <Icon size={22} />
+                </div>
+                <div>
+                  <span className="stat-label">
+                    {label}
+                    {live && <span className="presence-dot online pulse-ring" />}
+                  </span>
+                  <strong className="stat-value">{value}</strong>
+                </div>
+              </Tilt3D>
+            </motion.div>
+          ))}
+        </motion.section>
+      )}
 
       <motion.div
         className="dashboard-grid"
@@ -182,8 +185,8 @@ export default function DashboardPage() {
       >
         <motion.section className="page-card glass-panel" variants={itemVariants}>
           <div className="card-header">
-            <h2>Team Presence &amp; Online Time</h2>
-            <span className="muted small">{liveOnlineCount} live</span>
+            <h2>Team Presence</h2>
+            <span className="muted small">{liveOnlineCount} online</span>
           </div>
           {loading ? (
             <p className="muted">Loading team status...</p>

@@ -18,6 +18,8 @@ export default function Tilt3D({
   const [glow, setGlow] = useState({ x: 50, y: 50, active: false });
 
   const handleMove = (e) => {
+    // Skip 3D tilt calculations on touch devices to keep scrolling silky smooth
+    if (e.pointerType === 'touch') return;
     const el = ref.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();

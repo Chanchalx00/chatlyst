@@ -19,9 +19,9 @@ export function AuthProvider({ children }) {
   const [presenceMap, setPresenceMap] = useState({});
   const [nowMs, setNowMs] = useState(Date.now());
 
-  // Tick every second so live online timers stay up to date
+  // Refresh relative "Last active" timestamps every 30s (keeps mobile fast)
   useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    const timer = setInterval(() => setNowMs(Date.now()), 30000);
     return () => clearInterval(timer);
   }, []);
 
