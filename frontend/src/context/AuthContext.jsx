@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import api from '../api/client';
 import { connectSocket, disconnectSocket } from '../lib/socket';
+import { clearAllCache } from '../lib/cache';
 
 const AuthContext = createContext(null);
 
@@ -112,6 +113,7 @@ export function AuthProvider({ children }) {
       // proceed with local sign-out even if server call fails
     }
     disconnectSocket();
+    clearAllCache();
     localStorage.removeItem('chatlyst_token');
     localStorage.removeItem('chatlyst_user');
     setToken(null);
@@ -120,25 +122,25 @@ export function AuthProvider({ children }) {
     setSocketConnected(false);
   };
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        loading,
-        socketConnected,
-        presenceMap,
-        mergePresence,
-        nowMs,
-        login,
-        register,
-        loginWithGoogle,
-        logout,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({
+      user,
+      token,
+      loading,
+      socketConnected,
+      presenceMap,
+      mergePresence,
+      nowMs,
+      login,
+      register,
+      loginWithGoogle,
+      logout,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [user, token, loading, socketConnected, presenceMap, mergePresence, nowMs]
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

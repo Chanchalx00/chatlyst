@@ -1,6 +1,7 @@
+import { memo } from 'react';
 import { formatLastActive } from '../lib/time';
 
-export default function PresenceBadge({ user, nowMs }) {
+function PresenceBadge({ user, nowMs, isYou = false }) {
   const isOnline = Boolean(user?.online);
 
   return (
@@ -9,8 +10,12 @@ export default function PresenceBadge({ user, nowMs }) {
       {isOnline ? (
         <span>Online</span>
       ) : (
-        <span>Last active {formatLastActive(user?.lastActiveAt, nowMs)}</span>
+        <span>
+          {isYou ? 'Online' : `Last active ${formatLastActive(user?.lastActiveAt, nowMs)}`}
+        </span>
       )}
     </span>
   );
 }
+
+export default memo(PresenceBadge);

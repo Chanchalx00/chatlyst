@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Download, FileText, Music } from 'lucide-react';
 import { formatFileSize } from '../lib/time';
 
@@ -9,7 +10,7 @@ function resolveMediaUrl(url) {
   return `${API_BASE_URL}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
-export default function MediaPreview({ message }) {
+function MediaPreview({ message }) {
   if (!message?.mediaUrl) return null;
   const href = resolveMediaUrl(message.mediaUrl);
 
@@ -53,3 +54,5 @@ export default function MediaPreview({ message }) {
     </a>
   );
 }
+
+export default memo(MediaPreview);

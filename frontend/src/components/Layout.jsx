@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { LayoutDashboard, LogOut, Menu, MessageSquare, Shield, Wifi, WifiOff, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getInitials } from '../lib/time';
-import Scene3D from './Scene3D';
+import Scene3D from './Scene3DLazy';
 import Logo from './Logo';
 import Footer from './Footer';
 import ThemeToggle from './ThemeToggle';

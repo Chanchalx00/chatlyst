@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import { Lock, Mail, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { getErrorMessage } from '../api/client';
-import Scene3D from '../components/Scene3D';
+import Scene3D from '../components/Scene3DLazy';
 import Tilt3D from '../components/Tilt3D';
 import Logo from '../components/Logo';
 import Footer from '../components/Footer';

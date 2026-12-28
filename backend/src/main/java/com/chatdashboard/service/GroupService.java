@@ -163,11 +163,12 @@ public class GroupService {
         dto.setDescription(g.getDescription());
         dto.setCreatedBy(UserDto.from(g.getCreatedBy()));
         dto.setCreatedAt(g.getCreatedAt());
-        dto.setMemberCount(memberRepository.countByGroupId(g.getId()));
+        List<GroupMember> memberEntities = memberRepository.findByGroupId(g.getId());
+        dto.setMemberCount(memberEntities.size());
         dto.setMessageCount(messageRepository.countByGroupId(g.getId()));
         ChatMessage last = messageRepository.findTopByGroupIdOrderByCreatedAtDesc(g.getId());
         dto.setLastMessage(last != null ? MessageDto.from(last) : null);
-        dto.setMembers(memberRepository.findByGroupId(g.getId()).stream()
+        dto.setMembers(memberEntities.stream()
                 .map(m -> new GroupDto.MemberDto(UserDto.from(m.getUser()), m.isGroupAdmin(), m.getJoinedAt()))
                 .toList());
         return dto;

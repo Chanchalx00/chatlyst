@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -10,10 +10,10 @@ import {
   RefreshCw,
   Users,
 } from 'lucide-react';
-import api from '../api/client';
+import { cachedGet, getCached } from '../lib/cache';
 import { useAuth } from '../context/AuthContext';
 import PresenceBadge from '../components/PresenceBadge';
-import Scene3D from '../components/Scene3D';
+import Scene3D from '../components/Scene3DLazy';
 import Tilt3D from '../components/Tilt3D';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import { getInitials } from '../lib/time';
@@ -22,12 +22,12 @@ const containerVariants = {
   hidden: { opacity: 0 },
   visible: {
     opacity: 1,
-    transition: { staggerChildren: 0.07 },
+    transition: { staggerChildren: 0.06 },
   },
 };
 
 const itemVariants = {
-  hidden: { opacity: 0, y: 18, scale: 0.97 },
+  hidden: { opacity: 0, y: 16, scale: 0.98 },
   visible: {
     opacity: 1,
     y: 0,
@@ -36,83 +36,148 @@ const itemVariants = {
   },
 };
 
+const PresenceRow = memo(function PresenceRow({ member, isYou, nowMs }) {
+  return (
+    <div className={`presence-row ${isYou ? 'is-you' : ''}`}>
+      <div className="avatar sm">
+        {member.avatarUrl ? (
+          <img src={member.avatarUrl} alt={member.name} className="avatar-img" referrerPolicy="no-referrer" />
+        ) : (
+          getInitials(member.name)
+        )}
+        <span className={`avatar-dot ${member.online || isYou ? 'online pulse-ring' : 'offline'}`} />
+      </div>
+      <div className="presence-row-meta">
+        <div className="presence-row-title">
+          <strong className="truncate">
+            {member.name}
+            {isYou && <span className="you-tag"> (You)</span>}
+          </strong>
+          <span className={`role-chip ${member.role.toLowerCase()}`}>{member.role}</span>
+        </div>
+        <PresenceBadge user={member} nowMs={nowMs} isYou={isYou} />
+      </div>
+    </div>
+  );
+});
+
+const GroupSummaryItem = memo(function GroupSummaryItem({ group }) {
+  return (
+    <Tilt3D maxTilt={6} scale={1.015}>
+      <Link to={`/chat?group=${group.id}`} className="group-summary-item">
+        <div className="group-summary-main">
+          <strong className="truncate">{group.name}</strong>
+          <p className="muted small truncate">{group.description || 'No description'}</p>
+        </div>
+        <div className="group-summary-counts">
+          <span>{group.memberCount} members</span>
+          <span>{group.messageCount} msgs</span>
+        </div>
+      </Link>
+    </Tilt3D>
+  );
+});
+
+function SkeletonRows({ count = 3 }) {
+  return (
+    <div className="skeleton-list" aria-busy="true" aria-label="Loading">
+      {Array.from({ length: count }).map((_, i) => (
+        <div key={i} className="skeleton-row">
+          <div className="skeleton-circle" />
+          <div className="skeleton-lines">
+            <div className="skeleton-bar w-60" />
+            <div className="skeleton-bar w-40" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   useDocumentTitle('Dashboard', 'Chatlyst overview — live online team members, groups, messages, and shared media.');
   const { user, presenceMap, mergePresence, nowMs } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
-  const [stats, setStats] = useState(null);
-  const [users, setUsers] = useState([]);
-  const [groups, setGroups] = useState([]);
-  const [loading, setLoading] = useState(true);
 
-  const loadData = async () => {
-    setLoading(true);
+  // Hydrate immediately from cache for 0ms perceived navigation speed
+  const [stats, setStats] = useState(() => (isAdmin ? getCached('/api/dashboard/stats')?.data ?? null : null));
+  const [users, setUsers] = useState(() => getCached('/api/users')?.data ?? []);
+  const [groups, setGroups] = useState(() => getCached('/api/groups')?.data ?? []);
+  const [usersLoading, setUsersLoading] = useState(() => !getCached('/api/users'));
+  const [groupsLoading, setGroupsLoading] = useState(() => !getCached('/api/groups'));
+  const [refreshing, setRefreshing] = useState(false);
+
+  const loadData = useCallback(async (force = false) => {
+    if (force) setRefreshing(true);
     try {
-      const requests = [api.get('/api/users'), api.get('/api/groups')];
-      if (isAdmin) requests.push(api.get('/api/dashboard/stats'));
-      const [usersRes, groupsRes, statsRes] = await Promise.all(requests);
-      setUsers(usersRes.data);
-      setGroups(groupsRes.data);
-      if (statsRes) setStats(statsRes.data);
-      usersRes.data.forEach((u) => mergePresence(u));
+      const usersPromise = cachedGet('/api/users', { ttlMs: 25000, force });
+      const groupsPromise = cachedGet('/api/groups', { ttlMs: 25000, force });
+      const statsPromise = isAdmin
+        ? cachedGet('/api/dashboard/stats', { ttlMs: 20000, force })
+        : Promise.resolve(null);
+
+      const [usersData, groupsData, statsData] = await Promise.all([
+        usersPromise,
+        groupsPromise,
+        statsPromise,
+      ]);
+
+      setUsers(usersData);
+      setGroups(groupsData);
+      if (statsData) setStats(statsData);
+      usersData.forEach((u) => mergePresence(u));
     } finally {
-      setLoading(false);
+      setUsersLoading(false);
+      setGroupsLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, [isAdmin, mergePresence]);
 
   useEffect(() => {
-    loadData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    loadData(false);
+  }, [loadData]);
 
   const liveUsers = useMemo(() => {
     return users
       .map((u) => ({ ...u, ...(presenceMap[u.id] || {}) }))
-      .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
-  }, [users, presenceMap]);
+      .sort((a, b) => {
+        if (a.id === user?.id) return -1;
+        if (b.id === user?.id) return 1;
+        return Number(b.online) - Number(a.online) || a.name.localeCompare(b.name);
+      });
+  }, [users, presenceMap, user?.id]);
 
-  const liveOnlineCount = liveUsers.filter((u) => u.online).length;
+  const liveOnlineCount = useMemo(
+    () => liveUsers.filter((u) => u.online || u.id === user?.id).length,
+    [liveUsers, user?.id]
+  );
 
-  const statItems = [
-    {
-      label: 'Total Users',
-      value: stats ? stats.totalUsers : '—',
-      icon: Users,
-      tone: 'blue',
-    },
-    {
-      label: 'Online Now',
-      value: liveUsers.length ? liveOnlineCount : (stats?.onlineUsers ?? '—'),
-      icon: Activity,
-      tone: 'green',
-      live: true,
-    },
-    {
-      label: 'Active Groups',
-      value: stats ? stats.totalGroups : '—',
-      icon: MessagesSquare,
-      tone: 'purple',
-    },
-    {
-      label: 'Media Shared',
-      value: stats ? stats.mediaFilesShared : '—',
-      icon: FileImage,
-      tone: 'amber',
-    },
-  ];
+  const statItems = useMemo(
+    () => [
+      { label: 'Total Users', value: stats ? stats.totalUsers : '—', icon: Users, tone: 'blue' },
+      { label: 'Online Now', value: liveUsers.length ? liveOnlineCount : (stats?.onlineUsers ?? '—'), icon: Activity, tone: 'green', live: true },
+      { label: 'Active Groups', value: stats ? stats.totalGroups : '—', icon: MessagesSquare, tone: 'purple' },
+      { label: 'Media Shared', value: stats ? stats.mediaFilesShared : '—', icon: FileImage, tone: 'amber' },
+    ],
+    [stats, liveUsers.length, liveOnlineCount]
+  );
 
   return (
     <div className="page">
       <motion.section
         className="hero-banner glass-panel shimmer-border"
-        initial={{ opacity: 0, y: 18 }}
+        initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
       >
         <div className="hero-banner-copy">
           <span className="hero-badge">
             <span className="presence-dot online pulse-ring" />
-            <span>{liveOnlineCount} teammate{liveOnlineCount === 1 ? '' : 's'} active right now</span>
+            <span>
+              {usersLoading
+                ? 'Syncing live status...'
+                : `${liveOnlineCount} teammate${liveOnlineCount === 1 ? '' : 's'} active right now`}
+            </span>
           </span>
           <h1>
             Welcome back, <span className="gradient-text">{user?.name}</span>
@@ -123,7 +188,9 @@ export default function DashboardPage() {
             {' · '}
             {isAdmin && stats
               ? `${stats.totalMessages} messages exchanged across ${stats.totalGroups} groups.`
-              : `You have ${groups.length} active group${groups.length === 1 ? '' : 's'}.`}
+              : groupsLoading
+                ? 'Loading your groups...'
+                : `You have ${groups.length} active group${groups.length === 1 ? '' : 's'}.`}
           </p>
           <div className="header-actions">
             <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.96 }}>
@@ -135,12 +202,12 @@ export default function DashboardPage() {
             <motion.button
               type="button"
               className="btn btn-secondary"
-              onClick={loadData}
-              disabled={loading}
+              onClick={() => loadData(true)}
+              disabled={refreshing}
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.96 }}
             >
-              <RefreshCw size={15} className={loading ? 'spin' : ''} />
+              <RefreshCw size={15} className={refreshing ? 'spin' : ''} />
               <span>Refresh</span>
             </motion.button>
           </div>
@@ -177,48 +244,31 @@ export default function DashboardPage() {
         </motion.section>
       )}
 
-      <motion.div
-        className="dashboard-grid"
-        variants={containerVariants}
-        initial="hidden"
-        animate="visible"
-      >
-        <motion.section className="page-card glass-panel" variants={itemVariants}>
+      <div className="dashboard-grid">
+        <section className="page-card glass-panel">
           <div className="card-header">
             <h2>Team Presence</h2>
-            <span className="muted small">{liveOnlineCount} online</span>
+            <span className="muted small">{usersLoading ? '...' : `${liveOnlineCount} online`}</span>
           </div>
-          {loading ? (
-            <p className="muted">Loading team status...</p>
+          {usersLoading && liveUsers.length === 0 ? (
+            <SkeletonRows count={3} />
+          ) : liveUsers.length === 0 ? (
+            <p className="muted small">No team members found yet.</p>
           ) : (
             <div className="presence-list">
-              {liveUsers.map((u, idx) => (
-                <motion.div
+              {liveUsers.map((u) => (
+                <PresenceRow
                   key={u.id}
-                  className="presence-row"
-                  initial={{ opacity: 0, x: -12 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: idx * 0.04, type: 'spring', stiffness: 280, damping: 26 }}
-                  whileHover={{ x: 4 }}
-                >
-                  <div className="avatar sm">
-                    {getInitials(u.name)}
-                    <span className={`avatar-dot ${u.online ? 'online pulse-ring' : 'offline'}`} />
-                  </div>
-                  <div className="presence-row-meta">
-                    <div className="presence-row-title">
-                      <strong>{u.name}</strong>
-                      <span className={`role-chip ${u.role.toLowerCase()}`}>{u.role}</span>
-                    </div>
-                    <PresenceBadge user={u} nowMs={nowMs} showTotal />
-                  </div>
-                </motion.div>
+                  member={u}
+                  isYou={u.id === user?.id}
+                  nowMs={nowMs}
+                />
               ))}
             </div>
           )}
-        </motion.section>
+        </section>
 
-        <motion.section className="page-card glass-panel" variants={itemVariants}>
+        <section className="page-card glass-panel">
           <div className="card-header">
             <h2>Your Chat Groups</h2>
             <Link to="/chat" className="small with-icon">
@@ -226,35 +276,19 @@ export default function DashboardPage() {
               <ArrowUpRight size={14} />
             </Link>
           </div>
-          {groups.length === 0 ? (
-            <p className="muted">No groups yet. Head to Group Chat to create one.</p>
+          {groupsLoading && groups.length === 0 ? (
+            <SkeletonRows count={3} />
+          ) : groups.length === 0 ? (
+            <p className="muted small">No groups yet. Head to Group Chat to create one.</p>
           ) : (
             <div className="group-summary-list">
-              {groups.slice(0, 6).map((g, idx) => (
-                <motion.div
-                  key={g.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: idx * 0.05 }}
-                >
-                  <Tilt3D maxTilt={6} scale={1.015}>
-                    <Link to={`/chat?group=${g.id}`} className="group-summary-item">
-                      <div>
-                        <strong>{g.name}</strong>
-                        <p className="muted small">{g.description || 'No description'}</p>
-                      </div>
-                      <div className="group-summary-counts">
-                        <span>{g.memberCount} members</span>
-                        <span>{g.messageCount} msgs</span>
-                      </div>
-                    </Link>
-                  </Tilt3D>
-                </motion.div>
+              {groups.slice(0, 6).map((g) => (
+                <GroupSummaryItem key={g.id} group={g} />
               ))}
             </div>
           )}
-        </motion.section>
-      </motion.div>
+        </section>
+      </div>
     </div>
   );
 }

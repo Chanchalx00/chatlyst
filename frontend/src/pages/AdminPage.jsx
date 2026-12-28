@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Shield, Trash2 } from 'lucide-react';
 import api, { getErrorMessage } from '../api/client';
+import { cachedGet, getCached, invalidateCache } from '../lib/cache';
 import { useAuth } from '../context/AuthContext';
 import PresenceBadge from '../components/PresenceBadge';
 import useDocumentTitle from '../hooks/useDocumentTitle';
@@ -9,22 +10,21 @@ import useDocumentTitle from '../hooks/useDocumentTitle';
 export default function AdminPage() {
   useDocumentTitle('Admin Panel', 'Manage Chatlyst user roles, online activity, and groups.');
   const { user: currentUser, presenceMap, mergePresence, nowMs } = useAuth();
-  const [users, setUsers] = useState([]);
-  const [groups, setGroups] = useState([]);
+  const [users, setUsers] = useState(() => getCached('/api/admin/users')?.data ?? []);
+  const [groups, setGroups] = useState(() => getCached('/api/admin/groups')?.data ?? []);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !getCached('/api/admin/users'));
 
   const loadAdminData = async () => {
-    setLoading(true);
     setError('');
     try {
-      const [usersRes, groupsRes] = await Promise.all([
-        api.get('/api/admin/users'),
-        api.get('/api/admin/groups'),
+      const [usersData, groupsData] = await Promise.all([
+        cachedGet('/api/admin/users', { ttlMs: 20000 }),
+        cachedGet('/api/admin/groups', { ttlMs: 20000 }),
       ]);
-      setUsers(usersRes.data);
-      setGroups(groupsRes.data);
-      usersRes.data.forEach((u) => mergePresence(u));
+      setUsers(usersData);
+      setGroups(groupsData);
+      usersData.forEach((u) => mergePresence(u));
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to load admin data.'));
     } finally {
@@ -42,6 +42,8 @@ export default function AdminPage() {
     try {
       const { data } = await api.patch(`/api/admin/users/${targetUser.id}/role`, { role: nextRole });
       setUsers((prev) => prev.map((u) => (u.id === data.id ? data : u)));
+      invalidateCache('/api/admin/users');
+      invalidateCache('/api/users');
       mergePresence(data);
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to update role.'));
@@ -53,6 +55,9 @@ export default function AdminPage() {
     setError('');
     try {
       await api.delete(`/api/admin/users/${targetUser.id}`);
+      invalidateCache('/api/admin/users');
+      invalidateCache('/api/users');
+      invalidateCache('/api/dashboard/stats');
       setUsers((prev) => prev.filter((u) => u.id !== targetUser.id));
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to delete user.'));
@@ -64,6 +69,9 @@ export default function AdminPage() {
     setError('');
     try {
       await api.delete(`/api/admin/groups/${group.id}`);
+      invalidateCache('/api/admin/groups');
+      invalidateCache('/api/groups');
+      invalidateCache('/api/dashboard/stats');
       setGroups((prev) => prev.filter((g) => g.id !== group.id));
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to delete group.'));
@@ -111,7 +119,12 @@ export default function AdminPage() {
                   const isSelf = live.id === currentUser?.id;
                   return (
                     <tr key={live.id}>
-                      <td><strong>{live.name}</strong></td>
+                      <td>
+                        <strong>
+                          {live.name}
+                          {isSelf && <span className="you-tag"> (You)</span>}
+                        </strong>
+                      </td>
                       <td className="muted">{live.email}</td>
                       <td>
                         <select
@@ -124,7 +137,7 @@ export default function AdminPage() {
                         </select>
                       </td>
                       <td>
-                        <PresenceBadge user={live} nowMs={nowMs} />
+                        <PresenceBadge user={live} nowMs={nowMs} isYou={isSelf} />
                       </td>
                       <td>
                         {!isSelf ? (

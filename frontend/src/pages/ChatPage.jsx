@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import api, { getErrorMessage } from '../api/client';
+import { cachedGet, getCached, invalidateCache, setCached } from '../lib/cache';
 import { useAuth } from '../context/AuthContext';
 import { getStompClient } from '../lib/socket';
 import { formatMessageTime, getInitials } from '../lib/time';
@@ -21,19 +22,126 @@ import PresenceBadge from '../components/PresenceBadge';
 import Footer from '../components/Footer';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 
+// Memoized so typing in the composer never re-renders the entire message history
+const MessageBubble = memo(function MessageBubble({ message, isMine }) {
+  return (
+    <div className={`msg-row ${isMine ? 'mine' : ''}`}>
+      {!isMine && (
+        <div className="avatar sm">
+          {message.sender?.avatarUrl ? (
+            <img src={message.sender.avatarUrl} alt={message.sender.name} className="avatar-img" referrerPolicy="no-referrer" />
+          ) : (
+            getInitials(message.sender?.name)
+          )}
+        </div>
+      )}
+      <div className={`msg-bubble ${isMine ? 'mine' : ''}`}>
+        <div className="msg-meta">
+          <strong>{isMine ? 'You' : message.sender?.name}</strong>
+          <span>{formatMessageTime(message.createdAt)}</span>
+        </div>
+        <MediaPreview message={message} />
+        {message.content && <p className="msg-text">{message.content}</p>}
+      </div>
+    </div>
+  );
+});
+
+const GroupListItem = memo(function GroupListItem({ group, active, onSelect }) {
+  return (
+    <button
+      type="button"
+      className={`group-item ${active ? 'active' : ''}`}
+      onClick={() => onSelect(group.id)}
+    >
+      <div className="group-avatar">{getInitials(group.name)}</div>
+      <div className="group-item-meta">
+        <div className="group-item-top">
+          <strong className="truncate">{group.name}</strong>
+          <small>{group.memberCount}</small>
+        </div>
+        <p className="muted small truncate">
+          {group.lastMessage
+            ? group.lastMessage.content || `📎 ${group.lastMessage.mediaName || group.lastMessage.type}`
+            : group.description || 'No messages yet'}
+        </p>
+      </div>
+    </button>
+  );
+});
+
+const MemberItem = memo(function MemberItem({ member, liveUser, isYou, canManage, nowMs, onRemove }) {
+  return (
+    <div className={`member-item ${isYou ? 'is-you' : ''}`}>
+      <div className="avatar sm">
+        {liveUser.avatarUrl ? (
+          <img src={liveUser.avatarUrl} alt={liveUser.name} className="avatar-img" referrerPolicy="no-referrer" />
+        ) : (
+          getInitials(liveUser.name)
+        )}
+        <span className={`avatar-dot ${liveUser.online || isYou ? 'online pulse-ring' : 'offline'}`} />
+      </div>
+      <div className="member-item-meta">
+        <div className="presence-row-title">
+          <strong className="truncate">
+            {liveUser.name}
+            {isYou && <span className="you-tag"> (You)</span>}
+          </strong>
+          {member.groupAdmin && <span className="role-chip admin">HOST</span>}
+        </div>
+        <PresenceBadge user={liveUser} nowMs={nowMs} isYou={isYou} />
+      </div>
+      {canManage && !isYou && (
+        <button
+          type="button"
+          className="icon-btn"
+          title="Remove member"
+          onClick={() => onRemove(member.user.id)}
+        >
+          <X size={14} />
+        </button>
+      )}
+    </div>
+  );
+});
+
+function GroupSkeletons() {
+  return (
+    <div className="skeleton-list pad" aria-busy="true" aria-label="Loading groups">
+      {Array.from({ length: 4 }).map((_, i) => (
+        <div key={i} className="skeleton-row">
+          <div className="skeleton-circle square" />
+          <div className="skeleton-lines">
+            <div className="skeleton-bar w-65" />
+            <div className="skeleton-bar w-45" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function ChatPage() {
   useDocumentTitle('Group Chat', 'Chatlyst real-time group messaging with instant media file sharing and live presence.');
   const { user, socketConnected, presenceMap, mergePresence, nowMs } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [groups, setGroups] = useState([]);
-  const [users, setUsers] = useState([]);
+  // Instant hydration from in-memory SWR cache
+  const [groups, setGroups] = useState(() => getCached('/api/groups')?.data ?? []);
+  const [users, setUsers] = useState(() => getCached('/api/users')?.data ?? []);
+  const [groupsLoading, setGroupsLoading] = useState(() => !getCached('/api/groups'));
   const [activeGroupId, setActiveGroupId] = useState(() => {
     const id = Number(searchParams.get('group'));
-    return Number.isFinite(id) && id > 0 ? id : null;
+    if (Number.isFinite(id) && id > 0) return id;
+    const cachedGroups = getCached('/api/groups')?.data;
+    return cachedGroups?.[0]?.id ?? null;
   });
   const [mobileShowChat, setMobileShowChat] = useState(() => Boolean(Number(searchParams.get('group'))));
-  const [messages, setMessages] = useState([]);
+  const [messages, setMessages] = useState(() => {
+    const id = Number(searchParams.get('group')) || getCached('/api/groups')?.data?.[0]?.id;
+    return id ? (getCached(`/api/groups/${id}/messages`)?.data ?? []) : [];
+  });
+  const [messagesLoading, setMessagesLoading] = useState(false);
   const [text, setText] = useState('');
   const [pendingFile, setPendingFile] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -53,17 +161,21 @@ export default function ChatPage() {
   const typingExpiryTimersRef = useRef({});
 
   const loadSidebar = useCallback(async () => {
-    const [groupsRes, usersRes] = await Promise.all([
-      api.get('/api/groups'),
-      api.get('/api/users'),
-    ]);
-    setGroups(groupsRes.data);
-    setUsers(usersRes.data);
-    usersRes.data.forEach((u) => mergePresence(u));
-    setActiveGroupId((prev) => {
-      if (prev && groupsRes.data.some((g) => g.id === prev)) return prev;
-      return groupsRes.data[0]?.id ?? null;
-    });
+    try {
+      const [groupsData, usersData] = await Promise.all([
+        cachedGet('/api/groups', { ttlMs: 25000 }),
+        cachedGet('/api/users', { ttlMs: 25000 }),
+      ]);
+      setGroups(groupsData);
+      setUsers(usersData);
+      usersData.forEach((u) => mergePresence(u));
+      setActiveGroupId((prev) => {
+        if (prev && groupsData.some((g) => g.id === prev)) return prev;
+        return groupsData[0]?.id ?? null;
+      });
+    } finally {
+      setGroupsLoading(false);
+    }
   }, [mergePresence]);
 
   useEffect(() => {
@@ -91,25 +203,41 @@ export default function ChatPage() {
   useEffect(() => {
     if (!activeGroupId) {
       setMessages([]);
+      setMessagesLoading(false);
       return;
     }
+
     setSearchParams({ group: String(activeGroupId) }, { replace: true });
     setTypingUsers({});
+
+    const msgKey = `/api/groups/${activeGroupId}/messages`;
+    const cached = getCached(msgKey);
+    if (cached) {
+      setMessages(cached.data);
+      setMessagesLoading(false);
+    } else {
+      setMessages([]);
+      setMessagesLoading(true);
+    }
+
     let cancelled = false;
-    api
-      .get(`/api/groups/${activeGroupId}/messages`)
-      .then(({ data }) => {
+    cachedGet(msgKey, { ttlMs: 15000 })
+      .then((data) => {
         if (!cancelled) setMessages(data);
       })
       .catch((err) => {
         if (!cancelled) setError(getErrorMessage(err, 'Failed to load messages.'));
+      })
+      .finally(() => {
+        if (!cancelled) setMessagesLoading(false);
       });
+
     return () => {
       cancelled = true;
     };
   }, [activeGroupId, setSearchParams]);
 
-  // Subscribe to messages AND typing events for the active group
+  // Subscribe to real-time messages and typing events
   useEffect(() => {
     const client = getStompClient();
     if (!activeGroupId || !socketConnected || !client?.connected) return;
@@ -117,14 +245,21 @@ export default function ChatPage() {
     const msgSub = client.subscribe(`/topic/groups/${activeGroupId}`, (frame) => {
       try {
         const incoming = JSON.parse(frame.body);
-        setMessages((prev) => (prev.some((m) => m.id === incoming.id) ? prev : [...prev, incoming]));
-        setGroups((prev) =>
-          prev.map((g) =>
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === incoming.id)) return prev;
+          const next = [...prev, incoming];
+          setCached(`/api/groups/${activeGroupId}/messages`, next, 15000);
+          return next;
+        });
+        setGroups((prev) => {
+          const next = prev.map((g) =>
             g.id === incoming.groupId
               ? { ...g, messageCount: g.messageCount + 1, lastMessage: incoming }
               : g
-          )
-        );
+          );
+          setCached('/api/groups', next, 25000);
+          return next;
+        });
         if (incoming.sender?.id) {
           setTypingUsers((prev) => {
             if (!prev[incoming.sender.id]) return prev;
@@ -222,13 +357,16 @@ export default function ChatPage() {
     return `${names.length} people are typing`;
   }, [typingUsers]);
 
-  const handleSelectGroup = (id) => {
-    if (activeGroupId && activeGroupId !== id) {
-      emitTyping(activeGroupId, false);
-    }
-    setActiveGroupId(id);
-    setMobileShowChat(true);
-  };
+  const handleSelectGroup = useCallback(
+    (id) => {
+      if (activeGroupId && activeGroupId !== id) {
+        emitTyping(activeGroupId, false);
+      }
+      setActiveGroupId(id);
+      setMobileShowChat(true);
+    },
+    [activeGroupId, emitTyping]
+  );
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
@@ -279,7 +417,13 @@ export default function ChatPage() {
       }
 
       const { data: saved } = await api.post(`/api/groups/${activeGroupId}/messages`, payload);
-      setMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
+      setMessages((prev) => {
+        if (prev.some((m) => m.id === saved.id)) return prev;
+        const next = [...prev, saved];
+        setCached(`/api/groups/${activeGroupId}/messages`, next, 15000);
+        return next;
+      });
+      invalidateCache('/api/dashboard/stats');
       setText('');
       clearPendingFile();
     } catch (err) {
@@ -290,12 +434,17 @@ export default function ChatPage() {
     }
   };
 
-  const handleGroupCreated = (group) => {
-    setGroups((prev) => [group, ...prev]);
+  const handleGroupCreated = useCallback((group) => {
+    setGroups((prev) => {
+      const next = [group, ...prev];
+      setCached('/api/groups', next, 25000);
+      return next;
+    });
+    invalidateCache('/api/dashboard/stats');
     setActiveGroupId(group.id);
     setMobileShowChat(true);
     setShowCreate(false);
-  };
+  }, []);
 
   const canManageGroup = useMemo(() => {
     if (!activeGroup || !user) return false;
@@ -316,22 +465,33 @@ export default function ChatPage() {
       const { data } = await api.post(`/api/groups/${activeGroupId}/members`, {
         userId: Number(addMemberId),
       });
-      setGroups((prev) => prev.map((g) => (g.id === data.id ? data : g)));
+      setGroups((prev) => {
+        const next = prev.map((g) => (g.id === data.id ? data : g));
+        setCached('/api/groups', next, 25000);
+        return next;
+      });
       setAddMemberId('');
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to add member.'));
     }
   };
 
-  const handleRemoveMember = async (memberId) => {
-    if (!activeGroupId) return;
-    try {
-      const { data } = await api.delete(`/api/groups/${activeGroupId}/members/${memberId}`);
-      setGroups((prev) => prev.map((g) => (g.id === data.id ? data : g)));
-    } catch (err) {
-      setError(getErrorMessage(err, 'Failed to remove member.'));
-    }
-  };
+  const handleRemoveMember = useCallback(
+    async (memberId) => {
+      if (!activeGroupId) return;
+      try {
+        const { data } = await api.delete(`/api/groups/${activeGroupId}/members/${memberId}`);
+        setGroups((prev) => {
+          const next = prev.map((g) => (g.id === data.id ? data : g));
+          setCached('/api/groups', next, 25000);
+          return next;
+        });
+      } catch (err) {
+        setError(getErrorMessage(err, 'Failed to remove member.'));
+      }
+    },
+    [activeGroupId]
+  );
 
   const handleDeleteGroup = async () => {
     if (!activeGroup || !window.confirm(`Delete group "${activeGroup.name}" and all its messages?`)) {
@@ -339,9 +499,14 @@ export default function ChatPage() {
     }
     try {
       await api.delete(`/api/groups/${activeGroup.id}`);
-      const remaining = groups.filter((g) => g.id !== activeGroup.id);
-      setGroups(remaining);
-      setActiveGroupId(remaining[0]?.id ?? null);
+      invalidateCache(`/api/groups/${activeGroup.id}/messages`);
+      invalidateCache('/api/dashboard/stats');
+      setGroups((prev) => {
+        const remaining = prev.filter((g) => g.id !== activeGroup.id);
+        setCached('/api/groups', remaining, 25000);
+        setActiveGroupId(remaining[0]?.id ?? null);
+        return remaining;
+      });
       setMobileShowChat(false);
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to delete group.'));
@@ -366,36 +531,30 @@ export default function ChatPage() {
         </div>
 
         <div className="group-list">
-          {groups.length === 0 ? (
+          {groupsLoading && groups.length === 0 ? (
+            <GroupSkeletons />
+          ) : groups.length === 0 ? (
             <p className="muted small pad">No groups yet. Click + to create one.</p>
           ) : (
             groups.map((g) => (
-              <button
+              <GroupListItem
                 key={g.id}
-                type="button"
-                className={`group-item ${g.id === activeGroupId ? 'active' : ''}`}
-                onClick={() => handleSelectGroup(g.id)}
-              >
-                <div className="group-avatar">{getInitials(g.name)}</div>
-                <div className="group-item-meta">
-                  <div className="group-item-top">
-                    <strong className="truncate">{g.name}</strong>
-                    <small>{g.memberCount}</small>
-                  </div>
-                  <p className="muted small truncate">
-                    {g.lastMessage
-                      ? g.lastMessage.content || `📎 ${g.lastMessage.mediaName || g.lastMessage.type}`
-                      : g.description || 'No messages yet'}
-                  </p>
-                </div>
-              </button>
+                group={g}
+                active={g.id === activeGroupId}
+                onSelect={handleSelectGroup}
+              />
             ))
           )}
         </div>
       </aside>
 
       <section className="chat-main">
-        {!activeGroup ? (
+        {groupsLoading && !activeGroup ? (
+          <div className="full-center" role="status" aria-live="polite">
+            <div className="spinner" />
+            <p className="muted small">Loading your groups...</p>
+          </div>
+        ) : !activeGroup ? (
           <div className="full-center">
             <p className="muted">Select or create a group to start real-time chatting.</p>
             <button type="button" className="btn btn-primary btn-glow" onClick={() => setShowCreate(true)}>
@@ -451,31 +610,21 @@ export default function ChatPage() {
             {error && <div className="alert-error margin">{error}</div>}
 
             <div className="chat-messages">
-              {messages.length === 0 ? (
+              {messagesLoading && messages.length === 0 ? (
+                <div className="full-center" style={{ minHeight: '200px' }}>
+                  <div className="spinner" />
+                  <p className="muted small">Loading messages...</p>
+                </div>
+              ) : messages.length === 0 ? (
                 <p className="muted small center">No messages yet. Say hello or share a file!</p>
               ) : (
-                messages.map((m) => {
-                  const isMine = m.sender?.id === user?.id;
-                  return (
-                    <motion.div
-                      key={m.id}
-                      className={`msg-row ${isMine ? 'mine' : ''}`}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.18 }}
-                    >
-                      {!isMine && <div className="avatar sm">{getInitials(m.sender?.name)}</div>}
-                      <div className={`msg-bubble ${isMine ? 'mine' : ''}`}>
-                        <div className="msg-meta">
-                          <strong>{isMine ? 'You' : m.sender?.name}</strong>
-                          <span>{formatMessageTime(m.createdAt)}</span>
-                        </div>
-                        <MediaPreview message={m} />
-                        {m.content && <p className="msg-text">{m.content}</p>}
-                      </div>
-                    </motion.div>
-                  );
-                })
+                messages.map((m) => (
+                  <MessageBubble
+                    key={m.id}
+                    message={m}
+                    isMine={m.sender?.id === user?.id}
+                  />
+                ))
               )}
               <div ref={messagesEndRef} />
             </div>
@@ -580,29 +729,15 @@ export default function ChatPage() {
                 {(activeGroup.members || []).map((m) => {
                   const liveUser = { ...m.user, ...(presenceMap[m.user.id] || {}) };
                   return (
-                    <div key={m.user.id} className="member-item">
-                      <div className="avatar sm">
-                        {getInitials(liveUser.name)}
-                        <span className={`avatar-dot ${liveUser.online ? 'online pulse-ring' : 'offline'}`} />
-                      </div>
-                      <div className="member-item-meta">
-                        <div className="presence-row-title">
-                          <strong className="truncate">{liveUser.name}</strong>
-                          {m.groupAdmin && <span className="role-chip admin">HOST</span>}
-                        </div>
-                        <PresenceBadge user={liveUser} nowMs={nowMs} />
-                      </div>
-                      {canManageGroup && m.user.id !== user?.id && (
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          title="Remove member"
-                          onClick={() => handleRemoveMember(m.user.id)}
-                        >
-                          <X size={14} />
-                        </button>
-                      )}
-                    </div>
+                    <MemberItem
+                      key={m.user.id}
+                      member={m}
+                      liveUser={liveUser}
+                      isYou={m.user.id === user?.id}
+                      canManage={canManageGroup}
+                      nowMs={nowMs}
+                      onRemove={handleRemoveMember}
+                    />
                   );
                 })}
               </div>
