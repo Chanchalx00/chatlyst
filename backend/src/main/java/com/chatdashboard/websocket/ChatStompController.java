@@ -14,11 +14,12 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Controller;
 
 import java.security.Principal;
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Controller
 public class ChatStompController {
+
+    public record TypingEvent(Long groupId, Long userId, String name, boolean typing) {}
 
     private final MessageService messageService;
     private final PresenceService presenceService;
@@ -66,13 +67,9 @@ public class ChatStompController {
         }
 
         boolean typing = payload != null && Boolean.TRUE.equals(payload.get("typing"));
-        Map<String, Object> event = new LinkedHashMap<>();
-        event.put("groupId", groupId);
-        event.put("userId", sender.getId());
-        event.put("name", sender.getName());
-        event.put("typing", typing);
+        TypingEvent event = new TypingEvent(groupId, sender.getId(), sender.getName(), typing);
 
-        messagingTemplate.convertAndSend("/topic/groups/" + groupId + "/typing", event);
+        messagingTemplate.convertAndSend("/topic/groups/" + groupId + "/typing", (Object) event);
     }
 
     @MessageMapping("/presence.heartbeat")
