@@ -72,6 +72,18 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
                 if (user.getRole() != Role.ADMIN && !groupMemberRepository.existsByGroupIdAndUserId(groupId, user.getId())) {
                     throw new IllegalArgumentException("Not a member of group " + groupId);
                 }
+            } else if (destination != null && destination.startsWith("/topic/users/")) {
+                Principal principal = accessor.getUser();
+                if (principal == null) {
+                    throw new IllegalArgumentException("Authentication required to subscribe to user notifications");
+                }
+                String rawId = destination.substring("/topic/users/".length()).split("/")[0];
+                Long targetUserId = Long.parseLong(rawId);
+                User user = userRepository.findByEmailIgnoreCase(principal.getName())
+                        .orElseThrow(() -> new IllegalArgumentException("User not found"));
+                if (user.getRole() != Role.ADMIN && !user.getId().equals(targetUserId)) {
+                    throw new IllegalArgumentException("Cannot subscribe to another user's notifications");
+                }
             }
         }
 

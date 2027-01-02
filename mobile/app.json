@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "Chatlyst",
+    "slug": "chatlyst",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#060607",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.chanchal.chatlyst",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Chatlyst needs photo library access so you can share images and videos in group chats."
+      }
+    },
+    "android": {
+      "package": "com.chanchal.chatlyst",
+      "adaptiveIcon": {
+        "backgroundColor": "#060607",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-image-picker"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "a0890759-71b4-4f2f-bd6f-374795446eea"
+      }
+    }
+  }
+}

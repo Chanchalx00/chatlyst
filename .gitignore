@@ -88,3 +88,19 @@ nbproject/
 ehthumbs.db
 Thumbs.db
 Desktop.ini
+
+# ================================
+# Mobile (React Native / Expo)
+# ================================
+.expo/
+mobile/.expo/
+mobile/dist/
+mobile/web-build/
+mobile/node_modules/
+mobile/.expo-verify/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*

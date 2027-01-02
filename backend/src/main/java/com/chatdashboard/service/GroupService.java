@@ -3,6 +3,7 @@ package com.chatdashboard.service;
 import com.chatdashboard.dto.CreateGroupRequest;
 import com.chatdashboard.dto.GroupDto;
 import com.chatdashboard.dto.MessageDto;
+import com.chatdashboard.dto.NotificationDto;
 import com.chatdashboard.dto.UserDto;
 import com.chatdashboard.entity.*;
 import com.chatdashboard.exception.ApiException;
@@ -11,9 +12,11 @@ import com.chatdashboard.repository.ChatMessageRepository;
 import com.chatdashboard.repository.GroupMemberRepository;
 import com.chatdashboard.repository.UserRepository;
 import org.springframework.http.HttpStatus;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.*;
 
 @Service
@@ -23,17 +26,20 @@ public class GroupService {
     private final GroupMemberRepository memberRepository;
     private final ChatMessageRepository messageRepository;
     private final UserRepository userRepository;
+    private final SimpMessagingTemplate messagingTemplate;
 
     public GroupService(
             ChatGroupRepository groupRepository,
             GroupMemberRepository memberRepository,
             ChatMessageRepository messageRepository,
-            UserRepository userRepository
+            UserRepository userRepository,
+            SimpMessagingTemplate messagingTemplate
     ) {
         this.groupRepository = groupRepository;
         this.memberRepository = memberRepository;
         this.messageRepository = messageRepository;
         this.userRepository = userRepository;
+        this.messagingTemplate = messagingTemplate;
     }
 
     @Transactional(readOnly = true)
@@ -86,6 +92,7 @@ public class GroupService {
                 userRepository.findById(memberId).ifPresent(u -> {
                     if (!memberRepository.existsByGroupIdAndUserId(saved.getId(), u.getId())) {
                         memberRepository.save(new GroupMember(saved, u, false));
+                        notifyGroupAdded(saved, u, creator);
                     }
                 });
             }
@@ -104,6 +111,9 @@ public class GroupService {
 
         if (!memberRepository.existsByGroupIdAndUserId(groupId, target.getId())) {
             memberRepository.save(new GroupMember(group, target, false));
+            if (!target.getId().equals(requester.getId())) {
+                notifyGroupAdded(group, target, requester);
+            }
         }
 
         return toDetailDto(group);
@@ -154,6 +164,23 @@ public class GroupService {
         if (!isGroupAdmin) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only a group admin or system ADMIN can manage this group.");
         }
+    }
+
+    private void notifyGroupAdded(ChatGroup group, User recipient, User actor) {
+        NotificationDto notification = new NotificationDto(
+                "grp-" + group.getId() + "-" + recipient.getId() + "-" + System.currentTimeMillis(),
+                "GROUP_ADDED",
+                group.getId(),
+                group.getName(),
+                actor.getId(),
+                actor.getName(),
+                actor.getName() + " added you to " + group.getName(),
+                Instant.now()
+        );
+        messagingTemplate.convertAndSend(
+                "/topic/users/" + recipient.getId() + "/notifications",
+                (Object) notification
+        );
     }
 
     private GroupDto toSummaryDto(ChatGroup g) {
